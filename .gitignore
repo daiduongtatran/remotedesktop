@@ -1,0 +1,7 @@
+out/
+*.class
+.idea/
+android/build/
+android/.gradle/
+local.properties
+sources.txt

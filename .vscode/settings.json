@@ -1,0 +1,4 @@
+{
+    "java.project.sourcePaths": ["desktop/src"],
+    "java.project.outputPath": "desktop/out"
+}

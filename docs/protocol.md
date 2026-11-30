@@ -1,3 +1,74 @@
 # Giao thức Remote Desktop
 
-(Sẽ bổ sung: định dạng gói tin cho AUTH, MOUSE_MOVE, MOUSE_CLICK, MOUSE_WHEEL, KEY, FRAME.)
+Cài đặt hằng số và hàm đọc/ghi: `desktop/src/common/Protocol.java`.
+
+## 1. Quy ước chung
+- TCP cổng **5000**, dùng `DataInputStream` / `DataOutputStream`, thứ tự byte **big-endian**.
+- Mỗi gói tin = **1 byte mã lệnh** + dữ liệu theo sau (có thể không có).
+- Chuỗi dùng `writeUTF`/`readUTF` (tối đa 65535 byte). `boolean`: 1 byte (`true` = nhấn, `false` = nhả).
+- Một kết nối TCP = một phiên; server nhận nhiều client, mỗi client một thread.
+
+## 2. Bảng mã lệnh
+
+| Lệnh        | Byte | Chiều gửi        | Dữ liệu (theo thứ tự)                                        |
+|-------------|------|------------------|--------------------------------------------------------------|
+| AUTH        | 1    | client → server  | `UTF` mật khẩu                                               |
+| AUTH_OK     | 2    | server → client  | `int` width, `int` height (kích thước màn hình server)       |
+| AUTH_FAIL   | 3    | server → client  | (không có); server đóng kết nối sau đó                       |
+| FRAME       | 4    | server → client  | `int` độ dài, `byte[độ dài]` ảnh JPEG                        |
+| MOUSE_MOVE  | 5    | client → server  | `float` x, `float` y (tỉ lệ 0..1 so với kích thước màn hình) |
+| MOUSE_CLICK | 6    | client → server  | `byte` nút (1 trái, 2 giữa, 3 phải), `boolean` nhấn/nhả      |
+| MOUSE_WHEEL | 7    | client → server  | `int` số nấc (âm = cuộn lên, dương = cuộn xuống)             |
+| KEY         | 8    | client → server  | `int` mã phím `KeyEvent.VK_*`, `boolean` nhấn/nhả            |
+| DISCONNECT  | 9    | hai chiều        | (không có); bên nhận đóng kết nối                            |
+
+## 3. Bắt tay (đăng nhập)
+1. Client mở TCP tới server, gửi `AUTH` + mật khẩu.
+2. Server đúng mật khẩu → `AUTH_OK` + `width` + `height`; sai → `AUTH_FAIL` rồi đóng kết nối.
+3. Sau `AUTH_OK`, server bắt đầu gửi `FRAME` liên tục; client có thể gửi lệnh chuột/phím.
+
+## 4. Khung hình và lệnh
+- `FRAME`: ảnh JPEG nén, client giải mã và vẽ lên cửa sổ/ImageView.
+- Tọa độ chuột là tỉ lệ 0..1: server đổi thành pixel `x * width`, `y * height`, nên không phụ thuộc độ phân giải hay kích thước cửa sổ client.
+- Luồng gửi `FRAME` và luồng nhận lệnh của server chạy song song. Chỉ một luồng ghi vào `DataOutputStream` của server (luồng gửi màn hình), nên không cần đồng bộ; nếu sau này có luồng thứ hai ghi (ví dụ `DISCONNECT`) thì phải `synchronized`.
+
+## 5. Mã phím (quan trọng với Android)
+Mã phím trong `KEY` là **mã `java.awt.event.KeyEvent.VK_*`**. Mã phím Android (`android.view.KeyEvent.KEYCODE_*`) **khác** AWT, nên Android phải **đổi sang VK_\* của AWT trước khi gửi** (ví dụ `KEYCODE_A` = 29 → `VK_A` = 65). Android không có java.awt nên cần bảng ánh xạ riêng với hằng số số nguyên.
+
+## 6. UDP discovery (cổng 5001)
+- Client broadcast chuỗi `RD_DISCOVER` tới `255.255.255.255:5001`.
+- Server đang bật chế độ "Cho phép điều khiển" trả (unicast về địa chỉ gửi) chuỗi `RD_HERE|tênMáy|cổngTCP`, ví dụ `RD_HERE|PC-LAB01|5000`.
+- Client lấy **IP từ gói tin nhận được**, không nằm trong nội dung chuỗi.
+
+## 7. Sơ đồ tuần tự
+
+### 7.1 Tìm máy
+```
+Client                                   Server
+  |--- UDP broadcast "RD_DISCOVER" ------->|   (255.255.255.255:5001)
+  |<-- UDP "RD_HERE|tênMáy|5000" ----------|   (unicast về client)
+  |  lấy IP từ gói tin, hiện danh sách     |
+```
+
+### 7.2 Đăng nhập
+```
+Client                                   Server
+  |=== TCP connect :5000 ================>|
+  |--- AUTH, UTF(mật khẩu) --------------->|
+  |                                        | kiểm tra mật khẩu
+  |<-- AUTH_OK, int w, int h --------------|   (đúng)
+  |   hoặc                                 |
+  |<-- AUTH_FAIL --------------------------|   (sai) -> server đóng kết nối
+```
+
+### 7.3 Phiên điều khiển
+```
+Client                                   Server
+  |<-- FRAME, int len, JPEG ---------------|  luồng gửi màn hình
+  |<-- FRAME, int len, JPEG ---------------|  (lặp liên tục)
+  |--- MOUSE_MOVE, x, y ------------------>|  luồng nhận lệnh
+  |--- MOUSE_CLICK, nút, nhấn ------------>|  (Robot thực thi)
+  |--- MOUSE_WHEEL, nấc ------------------>|
+  |--- KEY, VK, nhấn/nhả ----------------->|
+  |--- DISCONNECT ------------------------>|  -> server đóng kết nối
+```

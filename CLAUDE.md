@@ -21,6 +21,7 @@ Android, sử dụng Java Socket (TCP/UDP), Java Swing và Android SDK." Tiểu 
 - Chỉ dùng JDK thuần, không thư viện ngoài; code sạch; thông báo người dùng bằng tiếng Việt.
 - Android dùng Java (không Kotlin); mọi thao tác socket chạy ngoài UI thread.
 - Mọi file UTF-8, `package` khớp thư mục.
+- Chỉ dùng cú pháp Java 17 (build với `--release 17`), vì code `common/` dùng chung với Android; `common/` không dùng `java.awt`.
 
 ## Lệnh
 - Build: `desktop\build.bat`

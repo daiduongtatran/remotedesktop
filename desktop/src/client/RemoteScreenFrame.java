@@ -1,0 +1,143 @@
+package client;
+
+import common.Protocol;
+
+import javax.swing.JFrame;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
+
+/** Cửa sổ hiển thị màn hình máy kia; bắt chuột/phím và gửi đi. */
+public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
+    private final RemoteClient client;
+    private final ScreenPanel panel = new ScreenPanel();
+    private volatile BufferedImage image;
+
+    public RemoteScreenFrame(RemoteClient client, String host) {
+        super("Đang điều khiển " + host);
+        this.client = client;
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        add(panel);
+        setSize(1024, 640);
+        setLocationRelativeTo(null);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                client.close();
+                dispose();
+            }
+        });
+        client.startReceiving(this);
+    }
+
+    @Override
+    public void onFrame(BufferedImage img) {
+        image = img;
+        panel.repaint();
+    }
+
+    @Override
+    public void onClosed(String reason) {
+        SwingUtilities.invokeLater(() -> {
+            if (!isDisplayable()) return;
+            dispose();
+            JOptionPane.showMessageDialog(null, reason, "Remote Desktop", JOptionPane.INFORMATION_MESSAGE);
+        });
+    }
+
+    private final class ScreenPanel extends JPanel {
+        ScreenPanel() {
+            setBackground(Color.BLACK);
+            setFocusable(true);
+            setFocusTraversalKeysEnabled(false); // để Tab gửi sang máy kia
+            setPreferredSize(new Dimension(1024, 640));
+
+            MouseAdapter mouse = new MouseAdapter() {
+                @Override public void mouseMoved(MouseEvent e) { move(e); }
+                @Override public void mouseDragged(MouseEvent e) { move(e); }
+                @Override public void mousePressed(MouseEvent e) {
+                    requestFocusInWindow();
+                    move(e);
+                    client.sendMouseClick(button(e), true);
+                }
+                @Override public void mouseReleased(MouseEvent e) {
+                    move(e);
+                    client.sendMouseClick(button(e), false);
+                }
+                @Override public void mouseWheelMoved(MouseWheelEvent e) {
+                    client.sendMouseWheel(e.getWheelRotation());
+                }
+            };
+            addMouseListener(mouse);
+            addMouseMotionListener(mouse);
+            addMouseWheelListener(mouse);
+
+            addKeyListener(new KeyAdapter() {
+                @Override public void keyPressed(KeyEvent e) {
+                    if (e.getKeyCode() != KeyEvent.VK_UNDEFINED) client.sendKey(e.getKeyCode(), true);
+                }
+                @Override public void keyReleased(KeyEvent e) {
+                    if (e.getKeyCode() != KeyEvent.VK_UNDEFINED) client.sendKey(e.getKeyCode(), false);
+                }
+            });
+        }
+
+        private byte button(MouseEvent e) {
+            return switch (e.getButton()) {
+                case MouseEvent.BUTTON2 -> Protocol.BUTTON_MIDDLE;
+                case MouseEvent.BUTTON3 -> Protocol.BUTTON_RIGHT;
+                default -> Protocol.BUTTON_LEFT;
+            };
+        }
+
+        /** Vùng ảnh được vẽ (giữ tỉ lệ, canh giữa): {x, y, w, h}. */
+        private int[] imageRect(BufferedImage img) {
+            double scale = Math.min((double) getWidth() / img.getWidth(), (double) getHeight() / img.getHeight());
+            int w = (int) (img.getWidth() * scale);
+            int h = (int) (img.getHeight() * scale);
+            return new int[] {(getWidth() - w) / 2, (getHeight() - h) / 2, w, h};
+        }
+
+        private void move(MouseEvent e) {
+            BufferedImage img = image;
+            if (img == null) return;
+            int[] r = imageRect(img);
+            if (r[2] <= 0 || r[3] <= 0) return;
+            float x = clamp((e.getX() - r[0]) / (float) r[2]);
+            float y = clamp((e.getY() - r[1]) / (float) r[3]);
+            client.sendMouseMove(x, y); // tỉ lệ 0..1
+        }
+
+        private float clamp(float v) {
+            return Math.max(0f, Math.min(1f, v));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            BufferedImage img = image;
+            if (img == null) {
+                g.setColor(Color.WHITE);
+                g.drawString("Đang chờ hình ảnh từ máy kia...", 20, 30);
+                return;
+            }
+            int[] r = imageRect(img);
+            Graphics2D g2 = (Graphics2D) g;
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.drawImage(img, r[0], r[1], r[2], r[3], null);
+        }
+    }
+}

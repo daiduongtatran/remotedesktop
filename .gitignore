@@ -5,3 +5,4 @@ android/build/
 android/.gradle/
 local.properties
 sources.txt
+dist/

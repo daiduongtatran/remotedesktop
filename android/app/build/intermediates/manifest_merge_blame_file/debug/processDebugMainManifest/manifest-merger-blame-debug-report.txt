@@ -9,43 +9,42 @@
 9        android:targetSdkVersion="34" />
 10
 11    <uses-permission android:name="android.permission.INTERNET" />
-11-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:3:5-67
-11-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:3:22-64
+11-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:3:5-67
+11-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:3:22-64
 12
 13    <application
-13-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:4:5-14:19
+13-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:5-14:19
 14        android:debuggable="true"
 15        android:extractNativeLibs="false"
 16        android:label="Remote Desktop"
-16-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:4:18-48
-17        android:testOnly="true"
-18        android:theme="@android:style/Theme.DeviceDefault.Light" >
-18-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:4:49-105
-19        <activity
-19-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:5:9-10:20
-20            android:name="com.remotedesktop.MainActivity"
-20-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:5:19-47
-21            android:exported="true" >
-21-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:5:48-71
-22            <intent-filter>
-22-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:6:13-9:29
-23                <action android:name="android.intent.action.MAIN" />
-23-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:7:17-69
-23-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:7:25-66
-24
-25                <category android:name="android.intent.category.LAUNCHER" />
-25-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:8:17-77
-25-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:8:27-74
-26            </intent-filter>
-27        </activity>
-28        <activity
-28-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:11:9-13:80
-29            android:name="com.remotedesktop.RemoteActivity"
-29-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:11:19-49
-30            android:configChanges="orientation|screenSize|keyboardHidden"
-30-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:12:13-74
-31            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
-31-->D:\remotedesktop\remotedesktop\android\app\src\main\AndroidManifest.xml:13:13-77
-32    </application>
-33
-34</manifest>
+16-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:18-48
+17        android:theme="@android:style/Theme.DeviceDefault.Light" >
+17-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:49-105
+18        <activity
+18-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:5:9-10:20
+19            android:name="com.remotedesktop.MainActivity"
+19-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:5:19-47
+20            android:exported="true" >
+20-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:5:48-71
+21            <intent-filter>
+21-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:6:13-9:29
+22                <action android:name="android.intent.action.MAIN" />
+22-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:7:17-69
+22-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:7:25-66
+23
+24                <category android:name="android.intent.category.LAUNCHER" />
+24-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:8:17-77
+24-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:8:27-74
+25            </intent-filter>
+26        </activity>
+27        <activity
+27-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:11:9-13:80
+28            android:name="com.remotedesktop.RemoteActivity"
+28-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:11:19-49
+29            android:configChanges="orientation|screenSize|keyboardHidden"
+29-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:12:13-74
+30            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+30-->E:\remotedesktop\android\app\src\main\AndroidManifest.xml:13:13-77
+31    </application>
+32
+33</manifest>

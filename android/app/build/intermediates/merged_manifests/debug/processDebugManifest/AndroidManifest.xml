@@ -14,7 +14,6 @@
         android:debuggable="true"
         android:extractNativeLibs="false"
         android:label="Remote Desktop"
-        android:testOnly="true"
         android:theme="@android:style/Theme.DeviceDefault.Light" >
         <activity
             android:name="com.remotedesktop.MainActivity"

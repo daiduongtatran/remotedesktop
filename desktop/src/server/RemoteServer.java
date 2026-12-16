@@ -20,6 +20,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -150,10 +151,16 @@ public class RemoteServer {
     /** Luồng gửi màn hình: chụp, nén JPEG, gửi liên tục cho tới khi socket đóng. */
     private void sendFrames(Socket s, DataOutputStream out, Robot robot, Rectangle screen) {
         try {
+            // Buffer nhỏ: mạng chậm thì việc ghi chờ lại, thay vì dồn nhiều khung cũ gây trễ
+            s.setSendBufferSize(128 * 1024);
+            byte[] last = null;
             while (!s.isClosed()) {
                 long t0 = System.currentTimeMillis();
                 byte[] jpeg = ScreenCapturer.captureJpeg(robot, screen);
-                Protocol.writeFrame(out, jpeg);
+                if (!Arrays.equals(jpeg, last)) { // màn hình không đổi thì không gửi
+                    Protocol.writeFrame(out, jpeg);
+                    last = jpeg;
+                }
                 long wait = FRAME_INTERVAL_MS - (System.currentTimeMillis() - t0);
                 if (wait > 0) Thread.sleep(wait);
             }

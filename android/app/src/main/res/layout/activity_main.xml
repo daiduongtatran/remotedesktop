@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="24dp">
+    <EditText android:id="@+id/ip" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:hint="Địa chỉ IP máy tính" android:inputType="textUri" />
+    <EditText android:id="@+id/password" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:hint="Mật khẩu" android:inputType="textPassword" />
+    <Button android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Kết nối" />
+    <Button android:id="@+id/find" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Tìm máy trong mạng LAN" />
+</LinearLayout>

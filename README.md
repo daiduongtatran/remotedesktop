@@ -10,6 +10,7 @@ Chỉ cần JDK, không dùng thư viện ngoài.
     desktop\run.bat
 
 ## Cấu trúc
+- `shared/` — mã dùng chung giữa máy tính và Android (`src/common/Protocol.java`)
 - `desktop/` — app máy tính (gộp server + client): `src/common`, `src/server`, `src/client`, `src/app`
 - `android/` — app Android (client điều khiển), tạo bằng Android Studio
 - `docs/` — báo cáo, sơ đồ, `protocol.md`

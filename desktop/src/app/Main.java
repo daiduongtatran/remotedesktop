@@ -290,6 +290,7 @@ public class Main {
         setStatus("Đang kết nối tới " + host + "...", false);
         new Thread(() -> {
             try {
+                @SuppressWarnings("resource") // RemoteScreenFrame đóng RemoteClient khi đóng cửa sổ
                 RemoteClient c = RemoteClient.connect(host, pw);
                 SwingUtilities.invokeLater(() -> {
                     new RemoteScreenFrame(c, host).setVisible(true);

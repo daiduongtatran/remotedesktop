@@ -1,6 +1,6 @@
 # Giao thức Remote Desktop
 
-Cài đặt hằng số và hàm đọc/ghi: `desktop/src/common/Protocol.java`.
+Cài đặt hằng số và hàm đọc/ghi: `shared/src/common/Protocol.java`.
 
 ## 1. Quy ước chung
 - TCP cổng **5000**, dùng `DataInputStream` / `DataOutputStream`, thứ tự byte **big-endian**.

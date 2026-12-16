@@ -1,4 +1,4 @@
 {
-    "java.project.sourcePaths": ["desktop/src"],
+    "java.project.sourcePaths": ["desktop/src", "shared/src"],
     "java.project.outputPath": "desktop/out"
 }

@@ -1,0 +1,7 @@
+R_DEF: Internal format may change without notice
+local
+id connect
+id find
+id ip
+id password
+layout activity_main

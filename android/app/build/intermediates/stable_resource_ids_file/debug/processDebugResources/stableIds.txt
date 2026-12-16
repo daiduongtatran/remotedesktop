@@ -1,0 +1,5 @@
+com.remotedesktop:layout/activity_main = 0x7f020000
+com.remotedesktop:id/password = 0x7f010003
+com.remotedesktop:id/find = 0x7f010001
+com.remotedesktop:id/ip = 0x7f010002
+com.remotedesktop:id/connect = 0x7f010000

@@ -19,29 +19,92 @@ import java.awt.event.MouseWheelEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.util.HashSet;
+import java.util.Set;
 
-/** Cửa sổ hiển thị màn hình máy kia; bắt chuột/phím và gửi đi. */
+/**
+ * Cửa sổ hiển thị màn hình máy kia; bắt chuột/phím và gửi đi.
+ * Khi chuột ở trong vùng màn hình và cửa sổ đang được chọn, toàn bộ bàn phím (kể cả phím Windows,
+ * Alt+Tab) được chuyển sang máy kia. Di chuột ra ngoài vùng này thì nhả bàn phím về máy mình.
+ */
 public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
     private final RemoteClient client;
+    private final String baseTitle;
     private final ScreenPanel panel = new ScreenPanel();
+    private final KeyHook hook;
+    private final Set<Integer> pressedKeys = new HashSet<>();
     private volatile BufferedImage image;
+    private boolean mouseInside;
+    private boolean capturing;
 
     public RemoteScreenFrame(RemoteClient client, String host) {
         super("Đang điều khiển " + host);
         this.client = client;
+        this.baseTitle = "Đang điều khiển " + host;
+        this.hook = KeyHook.tryCreate(this::sendHookKey);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         add(panel);
         setSize(1024, 640);
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosing(WindowEvent e) {
-                client.close();
-                dispose();
-            }
+            @Override public void windowClosing(WindowEvent e) { shutdown(); }
+            @Override public void windowActivated(WindowEvent e) { updateCapture(); }
+            @Override public void windowDeactivated(WindowEvent e) { updateCapture(); }
         });
+        updateTitle();
         client.startReceiving(this);
     }
+
+    // ---------------------------------------------------------------- bàn phím
+
+    private void sendHookKey(int vk, boolean pressed) {
+        synchronized (pressedKeys) {
+            if (pressed) pressedKeys.add(vk); else pressedKeys.remove(vk);
+        }
+        client.sendKey(vk, pressed);
+    }
+
+    /** Giữ bàn phím khi chuột ở trong vùng màn hình và cửa sổ đang được chọn. */
+    private void updateCapture() {
+        boolean want = hook != null && mouseInside && isActive();
+        if (want == capturing) return;
+        capturing = want;
+        hook.setCapturing(want);
+        if (!want) releaseAllKeys();
+        updateTitle();
+    }
+
+    /** Nhả mọi phím đã nhấn bên máy kia, tránh bị kẹt phím khi chuyển khỏi cửa sổ. */
+    private void releaseAllKeys() {
+        Set<Integer> copy;
+        synchronized (pressedKeys) {
+            copy = new HashSet<>(pressedKeys);
+            pressedKeys.clear();
+        }
+        for (int vk : copy) client.sendKey(vk, false);
+    }
+
+    private void updateTitle() {
+        if (hook == null) {
+            setTitle(baseTitle + "  |  Không bắt được phím Windows/Alt+Tab (cần Java 22 trở lên)");
+        } else if (capturing) {
+            setTitle(baseTitle + "  |  Đang giữ bàn phím. Di chuột ra ngoài để nhả");
+        } else {
+            setTitle(baseTitle + "  |  Di chuột vào màn hình để dùng bàn phím");
+        }
+    }
+
+    private void shutdown() {
+        if (hook != null) {
+            hook.setCapturing(false);
+            releaseAllKeys();
+            hook.close();
+        }
+        client.close();
+        dispose();
+    }
+
+    // ---------------------------------------------------------------- nhận hình
 
     @Override
     public void onFrame(BufferedImage img) {
@@ -53,10 +116,16 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
     public void onClosed(String reason) {
         SwingUtilities.invokeLater(() -> {
             if (!isDisplayable()) return;
+            if (hook != null) {
+                hook.setCapturing(false);
+                hook.close();
+            }
             dispose();
             JOptionPane.showMessageDialog(null, reason, "Remote Desktop", JOptionPane.INFORMATION_MESSAGE);
         });
     }
+
+    // ---------------------------------------------------------------- vùng hiển thị
 
     private final class ScreenPanel extends JPanel {
         ScreenPanel() {
@@ -66,6 +135,15 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             setPreferredSize(new Dimension(1024, 640));
 
             MouseAdapter mouse = new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) {
+                    mouseInside = true;
+                    requestFocusInWindow();
+                    updateCapture();
+                }
+                @Override public void mouseExited(MouseEvent e) {
+                    mouseInside = false;
+                    updateCapture();
+                }
                 @Override public void mouseMoved(MouseEvent e) { move(e); }
                 @Override public void mouseDragged(MouseEvent e) { move(e); }
                 @Override public void mousePressed(MouseEvent e) {
@@ -85,14 +163,17 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             addMouseMotionListener(mouse);
             addMouseWheelListener(mouse);
 
-            addKeyListener(new KeyAdapter() {
-                @Override public void keyPressed(KeyEvent e) {
-                    if (e.getKeyCode() != KeyEvent.VK_UNDEFINED) client.sendKey(e.getKeyCode(), true);
-                }
-                @Override public void keyReleased(KeyEvent e) {
-                    if (e.getKeyCode() != KeyEvent.VK_UNDEFINED) client.sendKey(e.getKeyCode(), false);
-                }
-            });
+            // Không có hook hệ thống: dùng phím thường của Swing (không bắt được phím Windows/Alt+Tab)
+            if (hook == null) {
+                addKeyListener(new KeyAdapter() {
+                    @Override public void keyPressed(KeyEvent e) {
+                        if (e.getKeyCode() != KeyEvent.VK_UNDEFINED) client.sendKey(e.getKeyCode(), true);
+                    }
+                    @Override public void keyReleased(KeyEvent e) {
+                        if (e.getKeyCode() != KeyEvent.VK_UNDEFINED) client.sendKey(e.getKeyCode(), false);
+                    }
+                });
+            }
         }
 
         private byte button(MouseEvent e) {

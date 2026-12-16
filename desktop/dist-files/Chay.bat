@@ -6,4 +6,4 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "" javaw -Dfile.encoding=UTF-8 -jar RemoteDesktop.jar
+start "" javaw --enable-native-access=ALL-UNNAMED -Dfile.encoding=UTF-8 -jar RemoteDesktop.jar

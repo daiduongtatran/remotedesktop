@@ -29,16 +29,24 @@ public interface SystemActions {
                         ? "Đã hủy tắt máy"
                         : "Không có lệnh tắt máy nào để hủy";
                 case Protocol.SYSTEM_DISPLAY_OFF -> run(
-                        system32 + "WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                        // WM_SYSCOMMAND (0x112), SC_MONITORPOWER (0xF170), 2 = tắt màn hình
-                        "(Add-Type -Name M -Namespace RD -PassThru -MemberDefinition "
-                                + "'[DllImport(''user32.dll'')] public static extern bool PostMessage(int h, int m, int w, int l);'"
-                                + ")::PostMessage(0xffff, 0x112, 0xF170, 2)")
+                        system32 + "WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive",
+                        "-EncodedCommand", encode(MONITOR_OFF_SCRIPT))
                         ? "Đã tắt màn hình máy tính"
                         : "Không tắt được màn hình máy tính";
                 default -> "Lệnh không được hỗ trợ";
             };
         };
+    }
+
+    /** WM_SYSCOMMAND (0x112), SC_MONITORPOWER (0xF170), 2 = tắt màn hình. */
+    String MONITOR_OFF_SCRIPT =
+            "Add-Type -Name M -Namespace RD -MemberDefinition "
+                    + "'[DllImport(\"user32.dll\")] public static extern bool PostMessage(int h, int m, int w, int l);'\n"
+                    + "[RD.M]::PostMessage(0xffff, 0x112, 0xF170, 2) | Out-Null";
+
+    /** Mã hóa script cho -EncodedCommand (UTF-16LE + Base64) để khỏi lo dấu nháy. */
+    private static String encode(String script) {
+        return java.util.Base64.getEncoder().encodeToString(script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
     }
 
     private static boolean run(String... command) {

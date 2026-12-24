@@ -1,5 +1,6 @@
 {
     "java.project.sourcePaths": ["desktop/src", "shared/src"],
     "java.project.outputPath": "desktop/out",
-    "java.import.gradle.enabled": false
+    "java.import.gradle.enabled": false,
+    "java.configuration.updateBuildConfiguration": "interactive"
 }

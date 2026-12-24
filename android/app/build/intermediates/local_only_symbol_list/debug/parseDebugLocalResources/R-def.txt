@@ -11,6 +11,8 @@ drawable bg_pad
 drawable ic_disconnect
 drawable ic_display_off
 drawable ic_keyboard
+drawable ic_launcher_background
+drawable ic_launcher_foreground
 drawable ic_power
 drawable ic_touchpad
 id connect
@@ -19,3 +21,4 @@ id ip
 id password
 id status
 layout activity_main
+mipmap ic_launcher

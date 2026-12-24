@@ -17,7 +17,7 @@ class TouchpadPanel extends LinearLayout {
     }
 
     private static final long TAP_MS = 220, DOUBLE_TAP_MS = 320;
-    private static final float GAIN = 1.6f, SCROLL_PX = 36f;
+    private static final float GAIN = 0.8f, SCROLL_PX = 36f;
 
     private final Actions actions;
     private final float density;
@@ -143,7 +143,7 @@ class TouchpadPanel extends LinearLayout {
                     lastX = e.getX();
                     lastY = e.getY();
                     float speed = (float) Math.hypot(dx, dy);
-                    float accel = 1f + Math.min(speed / 25f, 1.5f); // vuốt nhanh thì đi xa hơn
+                    float accel = 1f + Math.min(speed / 40f, 0.6f); // vuốt nhanh thì đi xa hơn
                     float k = GAIN * accel / phoneWidth;
                     actions.move(dx * k, dy * k * remoteW / remoteH);
                     return true;

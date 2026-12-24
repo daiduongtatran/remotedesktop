@@ -23,8 +23,12 @@ INJECTED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:5-16:1
 		INJECTED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml
 	android:label
 		ADDED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:18-48
+	android:roundIcon
+		ADDED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:84-123
+	android:icon
+		ADDED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:49-83
 	android:theme
-		ADDED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:49-111
+		ADDED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:4:124-186
 activity#com.remotedesktop.MainActivity
 ADDED from E:\remotedesktop\android\app\src\main\AndroidManifest.xml:5:9-11:20
 	android:screenOrientation

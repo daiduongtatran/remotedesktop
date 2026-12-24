@@ -1,7 +1,0 @@
-com.remotedesktop.app-pngs-0 E:\remotedesktop\android\app\build\generated\res\pngs\debug
-com.remotedesktop.app-resValues-1 E:\remotedesktop\android\app\build\generated\res\resValues\debug
-com.remotedesktop.app-packageDebugResources-2 E:\remotedesktop\android\app\build\intermediates\incremental\debug\packageDebugResources\merged.dir
-com.remotedesktop.app-packageDebugResources-3 E:\remotedesktop\android\app\build\intermediates\incremental\debug\packageDebugResources\stripped.dir
-com.remotedesktop.app-debug-4 E:\remotedesktop\android\app\build\intermediates\merged_res\debug\mergeDebugResources
-com.remotedesktop.app-debug-5 E:\remotedesktop\android\app\src\debug\res
-com.remotedesktop.app-main-6 E:\remotedesktop\android\app\src\main\res

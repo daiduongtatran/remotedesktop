@@ -13,7 +13,13 @@ public class RemoteActivity extends Activity {
     private ImageView screen;
     private WindowsKeyboard keyboard;
     private TouchpadPanel touchpad;
-    private float curX = 0.5f, curY = 0.5f; // vị trí con trỏ trên máy tính (tỉ lệ 0..1), để touchpad di chuyển tương đối
+    private LinearLayout area; // chứa màn hình máy tính và touchpad
+    private FrameLayout screenBox;
+    private CursorView cursorView;
+    private final java.util.concurrent.atomic.AtomicBoolean movePending = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile long lastLocalMove;
+    private boolean controlOpen;
+    private volatile float curX = 0.5f, curY = 0.5f; // vị trí con trỏ trên máy tính (tỉ lệ 0..1), để touchpad di chuyển tương đối
     private AssistiveMenu menu;
     private TextView banner;
     private boolean dragging, scrolled;
@@ -32,12 +38,19 @@ public class RemoteActivity extends Activity {
 
         Connection c = connection;
         c.send(Protocol::writeHello); // máy tính trả về thông báo "Đã kết nối với <tên máy>"
+        c.send(Protocol::writeCursorOn); // máy tính gửi vị trí con trỏ; điện thoại tự vẽ nên mượt
         new Thread(() -> {
             try {
                 c.receive(new Connection.Events() {
                     @Override public void onFrame(byte[] jpeg) {
                         android.graphics.Bitmap b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
-                        if (b != null) screen.post(() -> screen.setImageBitmap(b));
+                        if (b != null) screen.post(() -> { screen.setImageBitmap(b); cursorView.invalidate(); });
+                    }
+
+                    @Override public void onCursor(float x, float y) {
+                        // vừa tự di chuyển bằng ngón tay thì bỏ qua tin cũ từ máy tính, tránh con trỏ giật lùi
+                        if (System.currentTimeMillis() - lastLocalMove < 300) return;
+                        runOnUiThread(() -> { curX = x; curY = y; cursorView.setPosition(x, y); });
                     }
 
                     @Override public void onNotice(String message) {
@@ -62,41 +75,37 @@ public class RemoteActivity extends Activity {
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        screen = new ImageView(this); // mặc định giữ tỉ lệ, canh giữa
-        column.addView(screen, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        area = new LinearLayout(this);
+        screen = new ImageView(this); // giữ tỉ lệ; canh giữa khi chưa mở điều khiển, dồn lên trên khi mở
+        screenBox = new FrameLayout(this);
+        screenBox.addView(screen, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        cursorView = new CursorView(this, screen);
+        screenBox.addView(cursorView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        screenBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> cursorView.invalidate());
+        area.addView(screenBox);
         Connection c = connection;
         keyboard = new WindowsKeyboard(this, new WindowsKeyboard.Actions() {
             @Override public void send(Connection.Command command) { c.send(command); }
-            @Override public void hide() { keyboard.setVisibility(View.GONE); }
+            @Override public void hide() { setControlOpen(false); }
         });
-        keyboard.setVisibility(View.GONE);
-        column.addView(keyboard, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         touchpad = new TouchpadPanel(this, c.remoteW, c.remoteH, new TouchpadPanel.Actions() {
             @Override public void move(float dx, float dy) {
                 curX = Math.max(0, Math.min(1, curX + dx));
                 curY = Math.max(0, Math.min(1, curY + dy));
-                float x = curX, y = curY;
-                c.send(o -> Protocol.writeMouseMove(o, x, y));
+                moveCursor();
             }
             @Override public void button(byte b, boolean pressed) { c.send(o -> Protocol.writeMouseClick(o, b, pressed)); }
             @Override public void wheel(int notches) { c.send(o -> Protocol.writeMouseWheel(o, notches)); }
         });
-        touchpad.setVisibility(View.GONE);
-        column.addView(touchpad, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, padHeight()));
+        area.addView(touchpad);
+        column.addView(area, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        column.addView(keyboard, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(column);
+        applyLayout();
 
         menu = new AssistiveMenu(this, new AssistiveMenu.Actions() {
-            @Override public void keyboard() {
-                boolean show = keyboard.getVisibility() != View.VISIBLE;
-                touchpad.setVisibility(View.GONE);
-                keyboard.setVisibility(show ? View.VISIBLE : View.GONE);
-            }
-            @Override public void touchpad() {
-                boolean show = touchpad.getVisibility() != View.VISIBLE;
-                keyboard.setVisibility(View.GONE);
-                touchpad.setVisibility(show ? View.VISIBLE : View.GONE);
-            }
+            @Override public void control() { setControlOpen(!controlOpen); }
             @Override public void displayOff() { confirmDisplayOff(); }
             @Override public void shutdown() { confirmShutdown(); }
             @Override public void disconnect() { finish(); }
@@ -117,9 +126,41 @@ public class RemoteActivity extends Activity {
         return root;
     }
 
-    /** Chiều cao touchpad: khoảng một phần ba màn hình điện thoại. */
-    private int padHeight() {
-        return Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
+    private void setControlOpen(boolean open) {
+        controlOpen = open;
+        applyLayout();
+        if (menu != null) menu.setControlOpen(open);
+    }
+
+    /**
+     * Chưa mở điều khiển: màn hình máy tính chiếm hết, canh giữa.
+     * Mở điều khiển (dọc): màn hình dồn lên trên cùng, touchpad ở giữa, bàn phím dưới cùng.
+     * Mở điều khiển (ngang): màn hình bên trái, touchpad bên phải, bàn phím dưới cùng.
+     */
+    private void applyLayout() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        boolean landscape = dm.widthPixels > dm.heightPixels;
+        int match = LinearLayout.LayoutParams.MATCH_PARENT;
+        touchpad.setVisibility(controlOpen ? View.VISIBLE : View.GONE);
+        keyboard.setVisibility(controlOpen ? View.VISIBLE : View.GONE);
+        screen.setScaleType(controlOpen ? ImageView.ScaleType.FIT_START : ImageView.ScaleType.FIT_CENTER);
+        area.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        LinearLayout.LayoutParams sp, tp;
+        if (landscape) {
+            sp = new LinearLayout.LayoutParams(0, match, 1);
+            tp = new LinearLayout.LayoutParams(Math.round(dm.widthPixels * 0.34f), match);
+        } else if (controlOpen) {
+            // đúng tỉ lệ màn hình máy tính, nhưng không quá 40% chiều cao để còn chỗ cho touchpad
+            int h = Math.round(dm.widthPixels * (float) connection.remoteH / connection.remoteW);
+            sp = new LinearLayout.LayoutParams(match, Math.min(h, Math.round(dm.heightPixels * 0.4f)));
+            tp = new LinearLayout.LayoutParams(match, 0, 1);
+        } else {
+            sp = new LinearLayout.LayoutParams(match, match);
+            tp = new LinearLayout.LayoutParams(match, 0);
+        }
+        screenBox.setLayoutParams(sp);
+        touchpad.setLayoutParams(tp);
     }
 
     private void showBanner(String message) {
@@ -172,8 +213,7 @@ public class RemoteActivity extends Activity {
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (menu.isOpen()) menu.close();
-        else if (keyboard.getVisibility() == View.VISIBLE) keyboard.setVisibility(View.GONE);
-        else if (touchpad.getVisibility() == View.VISIBLE) touchpad.setVisibility(View.GONE);
+        else if (controlOpen) setControlOpen(false);
         else super.onBackPressed();
     }
 
@@ -181,7 +221,7 @@ public class RemoteActivity extends Activity {
     public void onConfigurationChanged(android.content.res.Configuration config) {
         super.onConfigurationChanged(config);
         if (keyboard != null) keyboard.build();
-        if (touchpad != null) touchpad.getLayoutParams().height = padHeight();
+        if (touchpad != null) applyLayout();
     }
 
     private void listenTouch() {
@@ -236,8 +276,20 @@ public class RemoteActivity extends Activity {
         float rx = Math.max(0, Math.min(1, p[0] / screen.getDrawable().getIntrinsicWidth()));
         float ry = Math.max(0, Math.min(1, p[1] / screen.getDrawable().getIntrinsicHeight()));
         curX = rx; curY = ry;
-        connection.send(o -> Protocol.writeMouseMove(o, rx, ry));
+        moveCursor();
         return true;
+    }
+
+    /** Vẽ con trỏ ngay trên điện thoại và gửi vị trí mới nhất; lệnh gửi không kịp thì gộp lại, chỉ gửi vị trí cuối. */
+    private void moveCursor() {
+        lastLocalMove = System.currentTimeMillis();
+        cursorView.setPosition(curX, curY);
+        if (movePending.compareAndSet(false, true)) {
+            connection.send(o -> {
+                movePending.set(false);
+                Protocol.writeMouseMove(o, curX, curY);
+            });
+        }
     }
 
     private void button(byte b, boolean pressed) {

@@ -44,7 +44,8 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
         this.hook = KeyHook.tryCreate(this::sendHookKey);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         add(panel);
-        setSize(1024, 640);
+        panel.setPreferredSize(initialSize(client.getScreenWidth(), client.getScreenHeight()));
+        pack();
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) { shutdown(); }
@@ -53,6 +54,14 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
         });
         updateTitle();
         client.startReceiving(this);
+    }
+
+    /** Cỡ cửa sổ ban đầu: đúng tỉ lệ màn hình máy kia và càng gần 1:1 càng nét (tối đa ~90% màn hình mình). */
+    private static Dimension initialSize(int remoteW, int remoteH) {
+        if (remoteW <= 0 || remoteH <= 0) return new Dimension(1280, 720);
+        Dimension me = java.awt.Toolkit.getDefaultToolkit().getScreenSize();
+        double scale = Math.min(1.0, Math.min(me.width * 0.9 / remoteW, me.height * 0.85 / remoteH));
+        return new Dimension((int) (remoteW * scale), (int) (remoteH * scale));
     }
 
     // ---------------------------------------------------------------- bàn phím
@@ -132,7 +141,6 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             setBackground(Color.BLACK);
             setFocusable(true);
             setFocusTraversalKeysEnabled(false); // để Tab gửi sang máy kia
-            setPreferredSize(new Dimension(1024, 640));
 
             MouseAdapter mouse = new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
@@ -217,6 +225,7 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             }
             int[] r = imageRect(img);
             Graphics2D g2 = (Graphics2D) g;
+            // Bilinear: bicubic nét hơn chút nhưng chậm gấp 3 (~44 ms/khung ở 1600px), làm giật cửa sổ
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g2.drawImage(img, r[0], r[1], r[2], r[3], null);
         }

@@ -18,6 +18,7 @@ class Connection {
     interface Events {
         void onFrame(byte[] jpeg);
         void onNotice(String message);
+        void onCursor(float x, float y);
     }
     interface Command { void write(DataOutputStream out) throws IOException; }
 
@@ -49,6 +50,7 @@ class Connection {
             byte cmd = in.readByte();
             if (cmd == Protocol.FRAME) events.onFrame(Protocol.readFrameBody(in));
             else if (cmd == Protocol.NOTICE) events.onNotice(in.readUTF());
+            else if (cmd == Protocol.CURSOR) events.onCursor(in.readFloat(), in.readFloat());
             else throw new IOException("Máy kia đã ngắt kết nối.");
         }
     }

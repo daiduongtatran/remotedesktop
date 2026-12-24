@@ -24,6 +24,8 @@ Cài đặt hằng số và hàm đọc/ghi: `shared/src/common/Protocol.java`.
 | HELLO       | 10   | client → server  | (không có); server trả `NOTICE` chào kèm tên máy             |
 | SYSTEM      | 11   | client → server  | `byte` hành động (1 tắt máy sau 15 giây, 2 hủy tắt máy, 3 tắt màn hình) |
 | NOTICE      | 12   | server → client  | `UTF` thông báo; chỉ gửi để trả lời `HELLO` hoặc `SYSTEM`    |
+| CURSOR_ON   | 13   | client → server  | (không có); xin server gửi vị trí con trỏ, thay cho việc vẽ con trỏ vào ảnh |
+| CURSOR      | 14   | server → client  | `float` x, `float` y (0..1); chỉ gửi sau `CURSOR_ON`, khi chuột trên máy tính di chuyển |
 
 ## 3. Bắt tay (đăng nhập)
 1. Client mở TCP tới server, gửi `AUTH` + mật khẩu.

@@ -2,9 +2,9 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.remotedesktop'
     compileSdk 35
-    defaultConfig { applicationId 'com.remotedesktop'; minSdk 24; targetSdk 34; versionCode 5; versionName '1.4' }
+    defaultConfig { applicationId 'com.remotedesktop'; minSdk 24; targetSdk 34; versionCode 7; versionName '1.6' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    // Dùng chung Protocol.java với app máy tính (không chép mã)
+    // DÃ¹ng chung Protocol.java vá»›i app mÃ¡y tÃ­nh (khÃ´ng chÃ©p mÃ£)
     sourceSets { main { java {
         srcDirs = ['src/main/java', '../../shared/src']
     } } }

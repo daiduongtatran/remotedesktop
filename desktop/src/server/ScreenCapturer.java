@@ -15,15 +15,18 @@ import java.io.IOException;
 
 /** Chụp màn hình, thu nhỏ nếu quá rộng và nén JPEG. */
 final class ScreenCapturer {
-    private static final int MAX_WIDTH = 1280;
-    private static final float QUALITY = 0.6f;
-
     private ScreenCapturer() {}
 
-    static byte[] captureJpeg(Robot robot, Rectangle screen) throws IOException {
-        BufferedImage img = robot.createScreenCapture(screen);
-        if (img.getWidth() > MAX_WIDTH) {
-            int w = MAX_WIDTH;
+    /** Chụp nguyên màn hình (chưa nén). */
+    static BufferedImage capture(Robot robot, Rectangle screen) {
+        return robot.createScreenCapture(screen);
+    }
+
+    /** Thu nhỏ nếu rộng quá maxWidth, (tuỳ chọn) vẽ con trỏ, rồi nén JPEG với chất lượng quality. */
+    static byte[] encodeJpeg(BufferedImage img, Rectangle screen, boolean drawCursor, int maxWidth, float quality)
+            throws IOException {
+        if (img.getWidth() > maxWidth) {
+            int w = maxWidth;
             int h = img.getHeight() * w / img.getWidth();
             BufferedImage small = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
             Graphics2D g = small.createGraphics();
@@ -31,12 +34,19 @@ final class ScreenCapturer {
             g.drawImage(img, 0, 0, w, h, null);
             g.dispose();
             img = small;
+        } else if (drawCursor) {
+            BufferedImage copy = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = copy.createGraphics();
+            g.drawImage(img, 0, 0, null);
+            g.dispose();
+            img = copy;
         }
+        if (drawCursor) drawCursor(img, screen);
         ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
         try {
             ImageWriteParam param = writer.getDefaultWriteParam();
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-            param.setCompressionQuality(QUALITY);
+            param.setCompressionQuality(quality);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(128 * 1024);
             try (MemoryCacheImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
                 writer.setOutput(ios);
@@ -46,5 +56,36 @@ final class ScreenCapturer {
         } finally {
             writer.dispose();
         }
+    }
+
+    /** Robot không chụp con trỏ chuột, nên vẽ lại mũi tên tại vị trí thật của chuột (client Android cần thấy). */
+    private static void drawCursor(BufferedImage img, Rectangle screen) {
+        java.awt.PointerInfo info = java.awt.MouseInfo.getPointerInfo();
+        if (info == null) return;
+        java.awt.Point p = info.getLocation();
+        double scale = (double) img.getWidth() / screen.width;
+        int x = (int) Math.round((p.x - screen.x) * scale);
+        int y = (int) Math.round((p.y - screen.y) * scale);
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return;
+        double k = 1.8; // đủ to để nhìn rõ trên màn hình điện thoại
+        java.awt.geom.Path2D.Double arrow = new java.awt.geom.Path2D.Double();
+        arrow.moveTo(0, 0);
+        arrow.lineTo(0, 16);
+        arrow.lineTo(4, 12.5);
+        arrow.lineTo(7, 19);
+        arrow.lineTo(9.5, 18);
+        arrow.lineTo(6.5, 11.5);
+        arrow.lineTo(12, 11.5);
+        arrow.closePath();
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.translate(x, y);
+        g.scale(k, k);
+        g.setColor(java.awt.Color.WHITE);
+        g.fill(arrow);
+        g.setColor(java.awt.Color.BLACK);
+        g.setStroke(new java.awt.BasicStroke(1f));
+        g.draw(arrow);
+        g.dispose();
     }
 }

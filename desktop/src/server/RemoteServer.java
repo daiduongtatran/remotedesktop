@@ -6,6 +6,7 @@ import java.awt.AWTException;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.Robot;
+import java.awt.image.BufferedImage;
 import java.awt.event.InputEvent;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -25,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -35,7 +37,9 @@ import java.util.function.IntConsumer;
  * Mỗi client một thread; trong mỗi client có luồng gửi màn hình chạy song song với luồng nhận lệnh.
  */
 public class RemoteServer {
-    private static final int FRAME_INTERVAL_MS = 70; // ~14 khung/giây
+    private static final int PHONE_MAX_WIDTH = 1280, DESKTOP_MAX_WIDTH = 1920;
+    private static final float PHONE_QUALITY = 0.6f, DESKTOP_QUALITY = 0.9f;
+    private static final int FRAME_INTERVAL_MS = 33; // tối đa ~25 khung/giây (thực tế tùy tốc độ nén)
 
     private final byte[] password;
     private final Consumer<String> log;
@@ -140,8 +144,10 @@ public class RemoteServer {
             activityListener.accept(active.incrementAndGet());
 
             Robot capture = robot;
-            startThread("sender-" + who, () -> sendFrames(s, out, capture, screen));
-            receiveCommands(in, out, who, robot, screen, state);
+            AtomicBoolean cursor = new AtomicBoolean();
+            AtomicBoolean mobile = new AtomicBoolean();
+            startThread("sender-" + who, () -> sendFrames(s, out, capture, screen, cursor, mobile));
+            receiveCommands(s, in, out, who, robot, screen, state, cursor, mobile);
         } catch (AWTException e) {
             log.accept("Không tạo được Robot: " + e.getMessage());
         } catch (IOException e) {
@@ -154,23 +160,77 @@ public class RemoteServer {
         }
     }
 
-    /** Luồng gửi màn hình: chụp, nén JPEG, gửi liên tục cho tới khi socket đóng. */
-    private void sendFrames(Socket s, DataOutputStream out, Robot robot, Rectangle screen) {
+    /**
+     * Luồng gửi màn hình, chia hai tầng chạy song song: luồng này chụp màn hình liên tục (chỉ giữ ảnh mới nhất),
+     * luồng "encoder" nén JPEG và gửi. Nhờ vậy tốc độ là max(chụp, nén) chứ không phải cộng dồn, và ảnh gửi đi luôn mới.
+     * Điện thoại (đã gửi HELLO) nhận ảnh nhỏ, nhẹ; máy tính nhận ảnh nét hơn.
+     */
+    private void sendFrames(Socket s, DataOutputStream out, Robot robot, Rectangle screen,
+                            AtomicBoolean cursor, AtomicBoolean mobile) {
+        java.util.concurrent.ArrayBlockingQueue<BufferedImage> latest = new java.util.concurrent.ArrayBlockingQueue<>(1);
+        Thread encoder = startThread("encoder-" + s.getInetAddress().getHostAddress(), () -> {
+            try {
+                int[] lastPixels = null;
+                byte[] last = null;
+                while (!s.isClosed()) {
+                    BufferedImage img = latest.take();
+                    boolean drawCursor = cursor.get();
+                    if (!drawCursor) { // màn hình không đổi thì khỏi nén, khỏi gửi
+                        int[] pixels = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+                        if (lastPixels != null && Arrays.equals(pixels, lastPixels)) continue;
+                        lastPixels = pixels.clone();
+                    }
+                    boolean phone = mobile.get();
+                    byte[] jpeg = ScreenCapturer.encodeJpeg(img, screen, drawCursor,
+                            phone ? PHONE_MAX_WIDTH : DESKTOP_MAX_WIDTH, phone ? PHONE_QUALITY : DESKTOP_QUALITY);
+                    if (!Arrays.equals(jpeg, last)) {
+                        synchronized (out) { // NOTICE/CURSOR được ghi từ luồng khác
+                            Protocol.writeFrame(out, jpeg);
+                        }
+                        last = jpeg;
+                    }
+                }
+            } catch (IOException | InterruptedException e) {
+                closeQuietly(s);
+            }
+        });
         try {
             // Buffer nhỏ: mạng chậm thì việc ghi chờ lại, thay vì dồn nhiều khung cũ gây trễ
             s.setSendBufferSize(128 * 1024);
-            byte[] last = null;
             while (!s.isClosed()) {
                 long t0 = System.currentTimeMillis();
-                byte[] jpeg = ScreenCapturer.captureJpeg(robot, screen);
-                if (!Arrays.equals(jpeg, last)) { // màn hình không đổi thì không gửi
-                    synchronized (out) { // NOTICE được ghi từ luồng nhận lệnh
-                        Protocol.writeFrame(out, jpeg);
-                    }
-                    last = jpeg;
-                }
+                BufferedImage img = ScreenCapturer.capture(robot, screen);
+                latest.clear(); // encoder đang bận thì bỏ ảnh cũ, lấy ảnh mới nhất
+                latest.offer(img);
                 long wait = FRAME_INTERVAL_MS - (System.currentTimeMillis() - t0);
                 if (wait > 0) Thread.sleep(wait);
+            }
+        } catch (InterruptedException | java.net.SocketException e) {
+            closeQuietly(s);
+        } finally {
+            encoder.interrupt();
+        }
+    }
+
+    /** Gửi vị trí con trỏ thật của máy tính mỗi khi nó đổi (rất nhẹ, tách khỏi luồng ảnh). */
+    private void sendCursor(Socket s, DataOutputStream out, Rectangle screen) {
+        try {
+            float lastX = -1, lastY = -1;
+            while (!s.isClosed()) {
+                java.awt.PointerInfo info = java.awt.MouseInfo.getPointerInfo();
+                if (info != null) {
+                    java.awt.Point p = info.getLocation();
+                    float x = clamp01((p.x - screen.x) / (float) Math.max(1, screen.width - 1));
+                    float y = clamp01((p.y - screen.y) / (float) Math.max(1, screen.height - 1));
+                    if (x != lastX || y != lastY) {
+                        synchronized (out) {
+                            Protocol.writeCursor(out, x, y);
+                        }
+                        lastX = x;
+                        lastY = y;
+                    }
+                }
+                Thread.sleep(15);
             }
         } catch (IOException | InterruptedException e) {
             closeQuietly(s);
@@ -178,8 +238,8 @@ public class RemoteServer {
     }
 
     /** Luồng nhận lệnh từ client và thực thi bằng Robot. */
-    private void receiveCommands(DataInputStream in, DataOutputStream out, String who,
-                                 Robot robot, Rectangle screen, InputState state)
+    private void receiveCommands(Socket s, DataInputStream in, DataOutputStream out, String who,
+                                 Robot robot, Rectangle screen, InputState state, AtomicBoolean cursor, AtomicBoolean mobile)
             throws IOException {
         while (true) {
             byte cmd = in.readByte();
@@ -220,7 +280,15 @@ public class RemoteServer {
                         // mã phím không hợp lệ: bỏ qua
                     }
                 }
-                case Protocol.HELLO -> notice(out, "Đã kết nối với " + hostName());
+                case Protocol.HELLO -> {
+                    mobile.set(true);
+                    cursor.set(true); // chỉ app Android gửi HELLO: vẽ con trỏ vào hình cho nó
+                    notice(out, "Đã kết nối với " + hostName());
+                }
+                case Protocol.CURSOR_ON -> {
+                    cursor.set(false); // client tự vẽ con trỏ, không vẽ vào ảnh nữa
+                    startThread("cursor-" + who, () -> sendCursor(s, out, screen));
+                }
                 case Protocol.SYSTEM -> {
                     byte action = in.readByte();
                     String result = systemActions.perform(action);
@@ -299,10 +367,11 @@ public class RemoteServer {
 
     // ---------------------------------------------------------------- tiện ích
 
-    private static void startThread(String name, Runnable r) {
+    private static Thread startThread(String name, Runnable r) {
         Thread t = new Thread(r, name);
         t.setDaemon(true);
         t.start();
+        return t;
     }
 
     private static void closeQuietly(java.io.Closeable c) {

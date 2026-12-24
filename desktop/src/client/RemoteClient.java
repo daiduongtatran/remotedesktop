@@ -73,6 +73,14 @@ public class RemoteClient implements Closeable {
         }
     }
 
+    private final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "client-sender");
+        t.setDaemon(true);
+        return t;
+    });
+    private final java.util.concurrent.atomic.AtomicReference<float[]> latestMove = new java.util.concurrent.atomic.AtomicReference<>(new float[2]);
+    private final java.util.concurrent.atomic.AtomicBoolean movePending = new java.util.concurrent.atomic.AtomicBoolean();
+
     public int getScreenWidth() { return screenWidth; }
 
     public int getScreenHeight() { return screenHeight; }
@@ -107,8 +115,16 @@ public class RemoteClient implements Closeable {
 
     // ---- gửi lệnh (đồng bộ vì gọi từ nhiều sự kiện) ----
 
-    public synchronized void sendMouseMove(float x, float y) {
-        send(() -> Protocol.writeMouseMove(out, x, y));
+    /** Gộp lệnh di chuột: mạng chậm thì chỉ gửi vị trí mới nhất, không dồn hàng đợi. */
+    public void sendMouseMove(float x, float y) {
+        latestMove.set(new float[] {x, y});
+        if (movePending.compareAndSet(false, true)) {
+            send(() -> {
+                movePending.set(false);
+                float[] m = latestMove.get();
+                Protocol.writeMouseMove(out, m[0], m[1]);
+            });
+        }
     }
 
     public synchronized void sendMouseClick(byte button, boolean pressed) {
@@ -125,21 +141,27 @@ public class RemoteClient implements Closeable {
 
     private interface IoAction { void run() throws IOException; }
 
+    /** Ghi socket trên luồng riêng (giữ đúng thứ tự), để luồng giao diện Swing không bị chặn khi mạng chậm. */
     private void send(IoAction a) {
-        if (closed) return;
-        try {
-            a.run();
-        } catch (IOException e) {
-            closeQuietly(socket); // luồng nhận sẽ báo onClosed
-        }
+        if (closed || sender.isShutdown()) return;
+        sender.execute(() -> {
+            try {
+                a.run();
+            } catch (IOException e) {
+                closeQuietly(socket); // luồng nhận sẽ báo onClosed
+            }
+        });
     }
 
     @Override
     public synchronized void close() {
         if (closed) return;
-        try { Protocol.writeDisconnect(out); } catch (IOException ignored) { }
         closed = true;
-        closeQuietly(socket);
+        sender.execute(() -> {
+            try { Protocol.writeDisconnect(out); } catch (IOException ignored) { }
+            closeQuietly(socket);
+        });
+        sender.shutdown();
     }
 
     private static void closeQuietly(Closeable c) {

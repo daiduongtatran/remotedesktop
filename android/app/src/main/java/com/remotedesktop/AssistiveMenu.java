@@ -10,8 +10,7 @@ import android.widget.*;
  */
 class AssistiveMenu extends FrameLayout {
     interface Actions {
-        void keyboard();
-        void touchpad();
+        void control();
         void displayOff();
         void shutdown();
         void disconnect();
@@ -20,6 +19,7 @@ class AssistiveMenu extends FrameLayout {
     private static final float IDLE_ALPHA = 0.45f;
 
     private final View button;
+    private TextView controlLabel;
     private final FrameLayout scrim;
     private final float density;
     private boolean onRight = true;
@@ -52,8 +52,7 @@ class AssistiveMenu extends FrameLayout {
         bottom.setGravity(Gravity.CENTER_HORIZONTAL);
         panel.addView(top);
         panel.addView(bottom);
-        item(top, R.drawable.ic_keyboard, "Bàn phím", actions::keyboard);
-        item(top, R.drawable.ic_touchpad, "Touchpad", actions::touchpad);
+        controlLabel = item(top, R.drawable.ic_touchpad, "Mở điều khiển", actions::control);
         item(top, R.drawable.ic_display_off, "Tắt màn hình", actions::displayOff);
         item(bottom, R.drawable.ic_power, "Tắt máy tính", actions::shutdown);
         item(bottom, R.drawable.ic_disconnect, "Ngắt kết nối", actions::disconnect);
@@ -63,6 +62,11 @@ class AssistiveMenu extends FrameLayout {
         addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) place();
         });
+    }
+
+    /** Đổi chữ của mục điều khiển theo trạng thái bảng touchpad + bàn phím. */
+    void setControlOpen(boolean open) {
+        controlLabel.setText(open ? "Đóng điều khiển" : "Mở điều khiển");
     }
 
     boolean isOpen() {
@@ -79,7 +83,7 @@ class AssistiveMenu extends FrameLayout {
         scrim.setVisibility(VISIBLE);
     }
 
-    private void item(LinearLayout row, int icon, String label, Runnable action) {
+    private TextView item(LinearLayout row, int icon, String label, Runnable action) {
         LinearLayout cell = new LinearLayout(getContext());
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
@@ -97,7 +101,8 @@ class AssistiveMenu extends FrameLayout {
             close();
             action.run();
         });
-        row.addView(cell, new LinearLayout.LayoutParams(dp(104), dp(96)));
+        row.addView(cell, new LinearLayout.LayoutParams(dp(112), dp(96)));
+        return text;
     }
 
     private void listenDrag() {

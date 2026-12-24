@@ -45,6 +45,12 @@ public class RemoteServer {
     private volatile boolean running;
     private final AtomicInteger active = new AtomicInteger();
     private volatile IntConsumer activityListener = n -> { };
+    private volatile SystemActions systemActions = SystemActions.windows();
+
+    /** Thay cách thực hiện lệnh tắt máy/tắt màn hình (dùng khi kiểm thử). */
+    public void setSystemActions(SystemActions actions) {
+        this.systemActions = actions;
+    }
 
     /** Được gọi (từ luồng bất kỳ) với số máy đang điều khiển mỗi khi có người vào/ra. */
     public void setActivityListener(IntConsumer listener) {
@@ -135,7 +141,7 @@ public class RemoteServer {
 
             Robot capture = robot;
             startThread("sender-" + who, () -> sendFrames(s, out, capture, screen));
-            receiveCommands(in, robot, screen, state);
+            receiveCommands(in, out, who, robot, screen, state);
         } catch (AWTException e) {
             log.accept("Không tạo được Robot: " + e.getMessage());
         } catch (IOException e) {
@@ -158,7 +164,9 @@ public class RemoteServer {
                 long t0 = System.currentTimeMillis();
                 byte[] jpeg = ScreenCapturer.captureJpeg(robot, screen);
                 if (!Arrays.equals(jpeg, last)) { // màn hình không đổi thì không gửi
-                    Protocol.writeFrame(out, jpeg);
+                    synchronized (out) { // NOTICE được ghi từ luồng nhận lệnh
+                        Protocol.writeFrame(out, jpeg);
+                    }
                     last = jpeg;
                 }
                 long wait = FRAME_INTERVAL_MS - (System.currentTimeMillis() - t0);
@@ -170,7 +178,8 @@ public class RemoteServer {
     }
 
     /** Luồng nhận lệnh từ client và thực thi bằng Robot. */
-    private void receiveCommands(DataInputStream in, Robot robot, Rectangle screen, InputState state)
+    private void receiveCommands(DataInputStream in, DataOutputStream out, String who,
+                                 Robot robot, Rectangle screen, InputState state)
             throws IOException {
         while (true) {
             byte cmd = in.readByte();
@@ -211,11 +220,24 @@ public class RemoteServer {
                         // mã phím không hợp lệ: bỏ qua
                     }
                 }
+                case Protocol.HELLO -> notice(out, "Đã kết nối với " + hostName());
+                case Protocol.SYSTEM -> {
+                    byte action = in.readByte();
+                    String result = systemActions.perform(action);
+                    log.accept(who + ": " + result);
+                    notice(out, result);
+                }
                 case Protocol.DISCONNECT -> {
                     return;
                 }
                 default -> throw new IOException("Mã lệnh không hợp lệ: " + cmd);
             }
+        }
+    }
+
+    private static void notice(DataOutputStream out, String message) throws IOException {
+        synchronized (out) {
+            Protocol.writeNotice(out, message);
         }
     }
 

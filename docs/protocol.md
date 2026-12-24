@@ -21,6 +21,9 @@ Cài đặt hằng số và hàm đọc/ghi: `shared/src/common/Protocol.java`.
 | MOUSE_WHEEL | 7    | client → server  | `int` số nấc (âm = cuộn lên, dương = cuộn xuống)             |
 | KEY         | 8    | client → server  | `int` mã phím `KeyEvent.VK_*`, `boolean` nhấn/nhả            |
 | DISCONNECT  | 9    | hai chiều        | (không có); bên nhận đóng kết nối                            |
+| HELLO       | 10   | client → server  | (không có); server trả `NOTICE` chào kèm tên máy             |
+| SYSTEM      | 11   | client → server  | `byte` hành động (1 tắt máy sau 15 giây, 2 hủy tắt máy, 3 tắt màn hình) |
+| NOTICE      | 12   | server → client  | `UTF` thông báo; chỉ gửi để trả lời `HELLO` hoặc `SYSTEM`    |
 
 ## 3. Bắt tay (đăng nhập)
 1. Client mở TCP tới server, gửi `AUTH` + mật khẩu.
@@ -30,7 +33,7 @@ Cài đặt hằng số và hàm đọc/ghi: `shared/src/common/Protocol.java`.
 ## 4. Khung hình và lệnh
 - `FRAME`: ảnh JPEG nén, client giải mã và vẽ lên cửa sổ/ImageView.
 - Tọa độ chuột là tỉ lệ 0..1: server đổi thành pixel `x * width`, `y * height`, nên không phụ thuộc độ phân giải hay kích thước cửa sổ client.
-- Luồng gửi `FRAME` và luồng nhận lệnh của server chạy song song. Chỉ một luồng ghi vào `DataOutputStream` của server (luồng gửi màn hình), nên không cần đồng bộ; nếu sau này có luồng thứ hai ghi (ví dụ `DISCONNECT`) thì phải `synchronized`.
+- Luồng gửi `FRAME` và luồng nhận lệnh của server chạy song song. Hai luồng cùng ghi vào `DataOutputStream` của server (luồng gửi màn hình ghi `FRAME`, luồng nhận lệnh ghi `NOTICE`), nên mỗi gói tin được ghi trong khối `synchronized (out)`.
 
 ## 5. Mã phím (quan trọng với Android)
 Mã phím trong `KEY` là **mã `java.awt.event.KeyEvent.VK_*`**. Mã phím Android (`android.view.KeyEvent.KEYCODE_*`) **khác** AWT, nên Android phải **đổi sang VK_\* của AWT trước khi gửi** (ví dụ `KEYCODE_A` = 29 → `VK_A` = 65). Android không có java.awt nên cần bảng ánh xạ riêng với hằng số số nguyên.

@@ -13,8 +13,12 @@ class Connection {
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private DataInputStream in;
     private DataOutputStream out;
+    int remoteW = 1920, remoteH = 1080;
 
-    interface Frames { void onFrame(byte[] jpeg); }
+    interface Events {
+        void onFrame(byte[] jpeg);
+        void onNotice(String message);
+    }
     interface Command { void write(DataOutputStream out) throws IOException; }
 
     static Connection open(String host, String password) throws IOException {
@@ -29,8 +33,8 @@ class Connection {
             byte reply = c.in.readByte();
             if (reply == Protocol.AUTH_FAIL) throw new IOException("Sai mật khẩu.");
             if (reply != Protocol.AUTH_OK) throw new IOException("Máy kia trả lời sai giao thức.");
-            c.in.readInt(); // rộng, cao: client dùng tọa độ tỉ lệ nên không cần
-            c.in.readInt();
+            c.remoteW = c.in.readInt(); // dùng cho touchpad để di chuột đúng tỉ lệ
+            c.remoteH = c.in.readInt();
             c.socket.setSoTimeout(0);
             return c;
         } catch (IOException e) {
@@ -39,12 +43,13 @@ class Connection {
         }
     }
 
-    /** Đọc khung hình cho tới khi mất kết nối (kết thúc bằng IOException). */
-    void receive(Frames frames) throws IOException {
+    /** Đọc khung hình và thông báo cho tới khi mất kết nối (kết thúc bằng IOException). */
+    void receive(Events events) throws IOException {
         while (true) {
             byte cmd = in.readByte();
-            if (cmd != Protocol.FRAME) throw new IOException("Máy kia đã ngắt kết nối.");
-            frames.onFrame(Protocol.readFrameBody(in));
+            if (cmd == Protocol.FRAME) events.onFrame(Protocol.readFrameBody(in));
+            else if (cmd == Protocol.NOTICE) events.onNotice(in.readUTF());
+            else throw new IOException("Máy kia đã ngắt kết nối.");
         }
     }
 

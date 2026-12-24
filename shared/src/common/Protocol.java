@@ -33,6 +33,14 @@ public final class Protocol {
     public static final byte MOUSE_WHEEL = 7; // C→S: int số nấc
     public static final byte KEY = 8;         // C→S: int mã VK_*, boolean nhấn
     public static final byte DISCONNECT = 9;  // hai chiều: (không có dữ liệu)
+    public static final byte HELLO = 10;      // C→S: (không có dữ liệu), xin server trả NOTICE chào
+    public static final byte SYSTEM = 11;     // C→S: byte hành động SYSTEM_*
+    public static final byte NOTICE = 12;     // S→C: UTF thông báo; chỉ gửi để trả lời HELLO/SYSTEM
+
+    // ---- Hành động của lệnh SYSTEM ----
+    public static final byte SYSTEM_SHUTDOWN = 1;
+    public static final byte SYSTEM_CANCEL_SHUTDOWN = 2;
+    public static final byte SYSTEM_DISPLAY_OFF = 3;
 
     // ---- Nút chuột ----
     public static final byte BUTTON_LEFT = 1;
@@ -97,6 +105,23 @@ public final class Protocol {
 
     public static void writeDisconnect(DataOutputStream out) throws IOException {
         out.writeByte(DISCONNECT);
+        out.flush();
+    }
+
+    public static void writeHello(DataOutputStream out) throws IOException {
+        out.writeByte(HELLO);
+        out.flush();
+    }
+
+    public static void writeSystem(DataOutputStream out, byte action) throws IOException {
+        out.writeByte(SYSTEM);
+        out.writeByte(action);
+        out.flush();
+    }
+
+    public static void writeNotice(DataOutputStream out, String message) throws IOException {
+        out.writeByte(NOTICE);
+        out.writeUTF(message);
         out.flush();
     }
 

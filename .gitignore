@@ -6,3 +6,4 @@ android/.gradle/
 local.properties
 sources.txt
 dist/
+android/app/build/

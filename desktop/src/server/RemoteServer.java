@@ -40,11 +40,11 @@ public class RemoteServer {
     private static final int MAX_WIDTH = 1280;
     private static final float QUALITY = 0.6f;
     /** Mức chất lượng cho máy tính điều khiển {rộng tối đa, chất lượng JPEG}; tự đổi theo độ trễ đo được (RTT). */
-    private static final int[] PC_WIDTH = {640, 800, 1024, 1280, 1600, 1920};
-    private static final float[] PC_QUALITY = {0.5f, 0.5f, 0.55f, 0.6f, 0.75f, 0.9f};
-    private static final int PC_START_LEVEL = 3;
+    private static final int[] PC_WIDTH = {1280, 1280, 1600, 1920};
+    private static final float[] PC_QUALITY = {0.6f, 0.75f, 0.75f, 0.9f};
+    private static final int PC_START_LEVEL = 0; // mức thấp nhất = chất lượng bản gốc; không bao giờ mờ hơn mức này
     private static final int MAX_IN_FLIGHT = 2;   // tối đa số khung đã gửi mà client chưa báo nhận
-    private static final long RTT_HIGH_MS = 150, RTT_LOW_MS = 50;
+    private static final long RTT_HIGH_MS = 200, RTT_LOW_MS = 60;
 
     /** Trạng thái điều khiển luồng của một client (dùng chung giữa luồng gửi ảnh và luồng nhận lệnh). */
     private static final class Flow {

@@ -39,7 +39,7 @@ import java.util.function.IntConsumer;
 public class RemoteServer {
     private static final int MAX_WIDTH = 1280;
     private static final float QUALITY = 0.6f;
-    private static final int PC_MIN_INTERVAL_MS = 70; // máy tính điều khiển: ~14 khung/giây, nhẹ cho VPN/Wi-Fi
+    private static final int PC_INTERVAL_MS = 70; // máy tính điều khiển: ~14 khung/giây như bản gốc
     private static final int FRAME_INTERVAL_MS = 33; // tối đa ~25 khung/giây (thực tế tùy tốc độ nén)
 
     private final byte[] password;
@@ -173,7 +173,6 @@ public class RemoteServer {
             try {
                 int[] lastPixels = null;
                 byte[] last = null;
-                long lastSent = 0;
                 while (!s.isClosed()) {
                     BufferedImage img = latest.take();
                     boolean drawCursor = cursor.get();
@@ -190,11 +189,6 @@ public class RemoteServer {
                             Protocol.writeFrame(out, jpeg);
                         }
                         last = jpeg;
-                        if (!phone) { // giữ nhịp như bản cũ cho PC-PC
-                            long wait = PC_MIN_INTERVAL_MS - (System.currentTimeMillis() - lastSent);
-                            if (wait > 0) Thread.sleep(wait);
-                            lastSent = System.currentTimeMillis();
-                        }
                     }
                 }
             } catch (IOException | InterruptedException e) {
@@ -204,15 +198,29 @@ public class RemoteServer {
         try {
             // Buffer nhỏ: mạng chậm thì việc ghi chờ lại, thay vì dồn nhiều khung cũ gây trễ
             s.setSendBufferSize(128 * 1024);
+            byte[] pcLast = null;
             while (!s.isClosed()) {
                 long t0 = System.currentTimeMillis();
                 BufferedImage img = ScreenCapturer.capture(robot, screen);
+                if (!mobile.get()) {
+                    // Máy tính điều khiển: đúng cách chạy tuần tự của bản gốc (chụp -> nén -> gửi -> nghỉ)
+                    byte[] jpeg = ScreenCapturer.encodeJpeg(img, screen, false, MAX_WIDTH, QUALITY);
+                    if (!Arrays.equals(jpeg, pcLast)) {
+                        synchronized (out) {
+                            Protocol.writeFrame(out, jpeg);
+                        }
+                        pcLast = jpeg;
+                    }
+                    long w = PC_INTERVAL_MS - (System.currentTimeMillis() - t0);
+                    if (w > 0) Thread.sleep(w);
+                    continue;
+                }
                 latest.clear(); // encoder đang bận thì bỏ ảnh cũ, lấy ảnh mới nhất
                 latest.offer(img);
                 long wait = FRAME_INTERVAL_MS - (System.currentTimeMillis() - t0);
                 if (wait > 0) Thread.sleep(wait);
             }
-        } catch (InterruptedException | java.net.SocketException e) {
+        } catch (InterruptedException | IOException e) {
             closeQuietly(s);
         } finally {
             encoder.interrupt();

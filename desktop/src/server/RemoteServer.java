@@ -37,8 +37,13 @@ import java.util.function.IntConsumer;
  * Mỗi client một thread; trong mỗi client có luồng gửi màn hình chạy song song với luồng nhận lệnh.
  */
 public class RemoteServer {
-    private static final int PHONE_MAX_WIDTH = 1280, DESKTOP_MAX_WIDTH = 1920;
-    private static final float PHONE_QUALITY = 0.6f, DESKTOP_QUALITY = 0.9f;
+    /** Các mức chất lượng {chiều rộng tối đa, chất lượng JPEG}; tự hạ khi mạng nghẽn, tự nâng khi mạng nhanh. */
+    private static final int[] LEVEL_WIDTH = {640, 800, 1024, 1280, 1600, 1920};
+    private static final float[] LEVEL_QUALITY = {0.5f, 0.5f, 0.55f, 0.6f, 0.75f, 0.9f};
+    private static final int START_LEVEL = 3;        // 1280px / 0.6: nhẹ, ổn cho mọi loại mạng
+    private static final int PHONE_MAX_LEVEL = 3;    // điện thoại không bao giờ vượt 1280px
+    private static final long SLOW_SEND_MS = 80;     // gửi 1 khung lâu hơn mức này = mạng không kịp
+    private static final long FAST_SEND_MS = 15;     // gửi nhanh hơn mức này = mạng còn dư sức
     private static final int FRAME_INTERVAL_MS = 33; // tối đa ~25 khung/giây (thực tế tùy tốc độ nén)
 
     private final byte[] password;
@@ -172,6 +177,7 @@ public class RemoteServer {
             try {
                 int[] lastPixels = null;
                 byte[] last = null;
+                int level = START_LEVEL, goodStreak = 0, needGood = 30;
                 while (!s.isClosed()) {
                     BufferedImage img = latest.take();
                     boolean drawCursor = cursor.get();
@@ -181,13 +187,30 @@ public class RemoteServer {
                         lastPixels = pixels.clone();
                     }
                     boolean phone = mobile.get();
+                    int maxLevel = phone ? PHONE_MAX_LEVEL : LEVEL_WIDTH.length - 1;
+                    if (level > maxLevel) level = maxLevel;
                     byte[] jpeg = ScreenCapturer.encodeJpeg(img, screen, drawCursor,
-                            phone ? PHONE_MAX_WIDTH : DESKTOP_MAX_WIDTH, phone ? PHONE_QUALITY : DESKTOP_QUALITY);
+                            LEVEL_WIDTH[level], LEVEL_QUALITY[level]);
                     if (!Arrays.equals(jpeg, last)) {
+                        long t0 = System.currentTimeMillis();
                         synchronized (out) { // NOTICE/CURSOR được ghi từ luồng khác
                             Protocol.writeFrame(out, jpeg);
                         }
+                        long took = System.currentTimeMillis() - t0;
                         last = jpeg;
+                        // Thời gian ghi dài = bộ đệm gửi đầy = mạng không kịp -> hạ chất lượng ngay
+                        if (took > SLOW_SEND_MS && level > 0) {
+                            level--;
+                            goodStreak = 0;
+                            needGood = Math.min(needGood * 2, 240); // lần sau nâng chậm hơn, tránh dao động
+                        } else if (took < FAST_SEND_MS && level < maxLevel) {
+                            if (++goodStreak >= needGood) {
+                                level++;
+                                goodStreak = 0;
+                            }
+                        } else if (took >= FAST_SEND_MS) {
+                            goodStreak = 0;
+                        }
                     }
                 }
             } catch (IOException | InterruptedException e) {

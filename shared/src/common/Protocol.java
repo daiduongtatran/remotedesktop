@@ -37,6 +37,7 @@ public final class Protocol {
     public static final byte SYSTEM = 11;     // C→S: byte hành động SYSTEM_*
     public static final byte NOTICE = 12;     // S→C: UTF thông báo; chỉ gửi để trả lời HELLO/SYSTEM
     public static final byte CURSOR_ON = 13;  // C→S: (không có dữ liệu), xin server gửi vị trí con trỏ qua CURSOR
+    public static final byte FRAME_ACK = 15; // C→S: (không có dữ liệu), báo đã nhận xong 1 FRAME (điều khiển luồng + đo độ trễ)
     public static final byte CURSOR = 14;     // S→C: float x, float y (0..1); chỉ gửi sau khi nhận CURSOR_ON
 
     // ---- Hành động của lệnh SYSTEM ----
@@ -124,6 +125,11 @@ public final class Protocol {
     public static void writeNotice(DataOutputStream out, String message) throws IOException {
         out.writeByte(NOTICE);
         out.writeUTF(message);
+        out.flush();
+    }
+
+    public static void writeFrameAck(DataOutputStream out) throws IOException {
+        out.writeByte(FRAME_ACK);
         out.flush();
     }
 

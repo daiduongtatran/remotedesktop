@@ -39,6 +39,29 @@ import java.util.function.IntConsumer;
 public class RemoteServer {
     private static final int MAX_WIDTH = 1280;
     private static final float QUALITY = 0.6f;
+    /** Mức chất lượng cho máy tính điều khiển {rộng tối đa, chất lượng JPEG}; tự đổi theo độ trễ đo được (RTT). */
+    private static final int[] PC_WIDTH = {640, 800, 1024, 1280, 1600, 1920};
+    private static final float[] PC_QUALITY = {0.5f, 0.5f, 0.55f, 0.6f, 0.75f, 0.9f};
+    private static final int PC_START_LEVEL = 3;
+    private static final int MAX_IN_FLIGHT = 2;   // tối đa số khung đã gửi mà client chưa báo nhận
+    private static final long RTT_HIGH_MS = 150, RTT_LOW_MS = 50;
+
+    /** Trạng thái điều khiển luồng của một client (dùng chung giữa luồng gửi ảnh và luồng nhận lệnh). */
+    private static final class Flow {
+        final AtomicInteger inFlight = new AtomicInteger();
+        final java.util.concurrent.ConcurrentLinkedQueue<Long> sentAt = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        volatile boolean ackMode;  // client mới có gửi FRAME_ACK; client cũ thì chạy như trước
+        volatile long rttMs;       // RTT làm mượt (ms)
+        void onAck() {
+            ackMode = true;
+            Long t = sentAt.poll();
+            if (t != null) {
+                long rtt = System.currentTimeMillis() - t;
+                rttMs = rttMs == 0 ? rtt : (rttMs * 3 + rtt) / 4;
+            }
+            inFlight.updateAndGet(n -> Math.max(0, n - 1));
+        }
+    }
     private static final int PC_INTERVAL_MS = 70; // máy tính điều khiển: ~14 khung/giây như bản gốc
     private static final int FRAME_INTERVAL_MS = 33; // tối đa ~25 khung/giây (thực tế tùy tốc độ nén)
 
@@ -147,8 +170,9 @@ public class RemoteServer {
             Robot capture = robot;
             AtomicBoolean cursor = new AtomicBoolean();
             AtomicBoolean mobile = new AtomicBoolean();
-            startThread("sender-" + who, () -> sendFrames(s, out, capture, screen, cursor, mobile));
-            receiveCommands(s, in, out, who, robot, screen, state, cursor, mobile);
+            Flow flow = new Flow();
+            startThread("sender-" + who, () -> sendFrames(s, out, capture, screen, cursor, mobile, flow));
+            receiveCommands(s, in, out, who, robot, screen, state, cursor, mobile, flow);
         } catch (AWTException e) {
             log.accept("Không tạo được Robot: " + e.getMessage());
         } catch (IOException e) {
@@ -167,7 +191,7 @@ public class RemoteServer {
      * Điện thoại (đã gửi HELLO) nhận ảnh nhỏ, nhẹ; máy tính nhận ảnh nét hơn.
      */
     private void sendFrames(Socket s, DataOutputStream out, Robot robot, Rectangle screen,
-                            AtomicBoolean cursor, AtomicBoolean mobile) {
+                            AtomicBoolean cursor, AtomicBoolean mobile, Flow flow) {
         java.util.concurrent.ArrayBlockingQueue<BufferedImage> latest = new java.util.concurrent.ArrayBlockingQueue<>(1);
         Thread encoder = startThread("encoder-" + s.getInetAddress().getHostAddress(), () -> {
             try {
@@ -199,22 +223,40 @@ public class RemoteServer {
             // Buffer nhỏ: mạng chậm thì việc ghi chờ lại, thay vì dồn nhiều khung cũ gây trễ
             s.setSendBufferSize(128 * 1024);
             byte[] pcLast = null;
+            int level = PC_START_LEVEL, streak = 0;
+            long lastChange = 0;
             while (!s.isClosed()) {
                 long t0 = System.currentTimeMillis();
-                BufferedImage img = ScreenCapturer.capture(robot, screen);
                 if (!mobile.get()) {
-                    // Máy tính điều khiển: đúng cách chạy tuần tự của bản gốc (chụp -> nén -> gửi -> nghỉ)
-                    byte[] jpeg = ScreenCapturer.encodeJpeg(img, screen, false, MAX_WIDTH, QUALITY);
+                    // Máy tính điều khiển: chụp -> nén -> gửi tuần tự, nhưng có điều khiển luồng theo ACK của client
+                    if (flow.ackMode) {
+                        while (flow.inFlight.get() >= MAX_IN_FLIGHT && !s.isClosed()) Thread.sleep(2);
+                        long rtt = flow.rttMs, now = System.currentTimeMillis();
+                        if (now - lastChange > 700) { // đổi mức không quá nhanh để tránh dao động
+                            if (rtt > RTT_HIGH_MS && level > 0) {
+                                level--; streak = 0; lastChange = now;
+                            } else if (rtt < RTT_LOW_MS && level < PC_WIDTH.length - 1) {
+                                if (++streak >= 30) { level++; streak = 0; lastChange = now; }
+                            } else if (rtt >= RTT_LOW_MS) {
+                                streak = 0;
+                            }
+                        }
+                    }
+                    BufferedImage img = ScreenCapturer.capture(robot, screen); // chụp SAU khi chờ: luôn là ảnh mới nhất
+                    byte[] jpeg = ScreenCapturer.encodeJpeg(img, screen, false, PC_WIDTH[level], PC_QUALITY[level]);
                     if (!Arrays.equals(jpeg, pcLast)) {
                         synchronized (out) {
+                            flow.sentAt.add(System.currentTimeMillis());
+                            flow.inFlight.incrementAndGet();
                             Protocol.writeFrame(out, jpeg);
                         }
                         pcLast = jpeg;
                     }
-                    long w = PC_INTERVAL_MS - (System.currentTimeMillis() - t0);
+                    long w = (flow.ackMode ? 33 : PC_INTERVAL_MS) - (System.currentTimeMillis() - t0);
                     if (w > 0) Thread.sleep(w);
                     continue;
                 }
+                BufferedImage img = ScreenCapturer.capture(robot, screen);
                 latest.clear(); // encoder đang bận thì bỏ ảnh cũ, lấy ảnh mới nhất
                 latest.offer(img);
                 long wait = FRAME_INTERVAL_MS - (System.currentTimeMillis() - t0);
@@ -254,11 +296,12 @@ public class RemoteServer {
 
     /** Luồng nhận lệnh từ client và thực thi bằng Robot. */
     private void receiveCommands(Socket s, DataInputStream in, DataOutputStream out, String who,
-                                 Robot robot, Rectangle screen, InputState state, AtomicBoolean cursor, AtomicBoolean mobile)
+                                 Robot robot, Rectangle screen, InputState state, AtomicBoolean cursor, AtomicBoolean mobile, Flow flow)
             throws IOException {
         while (true) {
             byte cmd = in.readByte();
             switch (cmd) {
+                case Protocol.FRAME_ACK -> flow.onAck();
                 case Protocol.MOUSE_MOVE -> {
                     float x = clamp01(in.readFloat());
                     float y = clamp01(in.readFloat());

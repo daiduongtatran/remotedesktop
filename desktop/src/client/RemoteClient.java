@@ -87,6 +87,7 @@ public class RemoteClient implements Closeable {
                         byte[] jpeg = Protocol.readFrameBody(in);
                         BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpeg));
                         if (img != null) listener.onFrame(img);
+                        sendFrameAck(); // báo server: đã nhận xong, được gửi khung tiếp
                     } else if (cmd == Protocol.DISCONNECT) {
                         throw new IOException("Máy kia đã ngắt kết nối.");
                     } else {
@@ -121,6 +122,10 @@ public class RemoteClient implements Closeable {
 
     public synchronized void sendKey(int vkCode, boolean pressed) {
         send(() -> Protocol.writeKey(out, vkCode, pressed));
+    }
+
+    private synchronized void sendFrameAck() {
+        send(() -> Protocol.writeFrameAck(out));
     }
 
     private interface IoAction { void run() throws IOException; }

@@ -223,6 +223,7 @@ public class RemoteServer {
             // Buffer nhỏ: mạng chậm thì việc ghi chờ lại, thay vì dồn nhiều khung cũ gây trễ
             s.setSendBufferSize(128 * 1024);
             byte[] pcLast = null;
+            DeltaEncoder delta = new DeltaEncoder();
             int level = PC_START_LEVEL, streak = 0;
             long lastChange = 0;
             while (!s.isClosed()) {
@@ -243,14 +244,28 @@ public class RemoteServer {
                         }
                     }
                     BufferedImage img = ScreenCapturer.capture(robot, screen); // chụp SAU khi chờ: luôn là ảnh mới nhất
-                    byte[] jpeg = ScreenCapturer.encodeJpeg(img, screen, false, PC_WIDTH[level], PC_QUALITY[level]);
-                    if (!Arrays.equals(jpeg, pcLast)) {
-                        synchronized (out) {
-                            flow.sentAt.add(System.currentTimeMillis());
-                            flow.inFlight.incrementAndGet();
-                            Protocol.writeFrame(out, jpeg);
+                    BufferedImage scaled = ScreenCapturer.scale(img, PC_WIDTH[level]);
+                    if (flow.ackMode) {
+                        // Client mới: chỉ gửi các ô ảnh thay đổi (khung đầu và khung đồng bộ định kỳ gửi nguyên)
+                        DeltaEncoder.Result r = delta.encode(scaled, PC_QUALITY[level]);
+                        if (r.full != null || r.tiles != null) {
+                            synchronized (out) {
+                                flow.sentAt.add(System.currentTimeMillis());
+                                flow.inFlight.incrementAndGet();
+                                if (r.full != null) Protocol.writeFrame(out, r.full);
+                                else Protocol.writeFrameDelta(out, r.tiles);
+                            }
                         }
-                        pcLast = jpeg;
+                    } else {
+                        byte[] jpeg = ScreenCapturer.jpeg(scaled, PC_QUALITY[level]);
+                        if (!Arrays.equals(jpeg, pcLast)) {
+                            synchronized (out) {
+                                flow.sentAt.add(System.currentTimeMillis());
+                                flow.inFlight.incrementAndGet();
+                                Protocol.writeFrame(out, jpeg);
+                            }
+                            pcLast = jpeg;
+                        }
                     }
                     long w = (flow.ackMode ? 33 : PC_INTERVAL_MS) - (System.currentTimeMillis() - t0);
                     if (w > 0) Thread.sleep(w);

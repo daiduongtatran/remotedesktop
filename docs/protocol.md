@@ -26,6 +26,8 @@ Cài đặt hằng số và hàm đọc/ghi: `shared/src/common/Protocol.java`.
 | NOTICE      | 12   | server → client  | `UTF` thông báo; chỉ gửi để trả lời `HELLO` hoặc `SYSTEM`    |
 | CURSOR_ON   | 13   | client → server  | (không có); xin server gửi vị trí con trỏ, thay cho việc vẽ con trỏ vào ảnh |
 | CURSOR      | 14   | server → client  | `float` x, `float` y (0..1); chỉ gửi sau `CURSOR_ON`, khi chuột trên máy tính di chuyển |
+| FRAME_ACK   | 15   | client → server  | (không có); báo đã nhận xong một `FRAME`/`FRAME_DELTA`. Server chỉ để tối đa 2 ảnh chưa được báo nhận và đo RTT để đổi chất lượng; client không gửi thì server chạy như cũ |
+| FRAME_DELTA | 16   | server → client  | `int` n, rồi n lần {`short` x, `short` y, `int` độ dài, JPEG}: chỉ các vùng ảnh thay đổi, vẽ đè lên ảnh đầy đủ hiện tại. Chỉ gửi cho client đã gửi `FRAME_ACK` |
 
 ## 3. Bắt tay (đăng nhập)
 1. Client mở TCP tới server, gửi `AUTH` + mật khẩu.

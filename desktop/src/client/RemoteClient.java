@@ -24,6 +24,9 @@ public class RemoteClient implements Closeable {
         /** Gọi từ luồng nhận (không phải EDT). */
         void onFrame(BufferedImage image);
 
+        /** Vị trí con trỏ thật của máy kia (0..1). Gọi từ luồng nhận. */
+        default void onCursor(float x, float y) { }
+
         /** Kết nối bị đóng do phía server/mạng (không gọi khi người dùng tự đóng). */
         void onClosed(String reason);
     }
@@ -79,14 +82,33 @@ public class RemoteClient implements Closeable {
 
     /** Bắt đầu luồng nhận ảnh màn hình. */
     public void startReceiving(Listener listener) {
+        send(() -> Protocol.writeCursorOn(out)); // xin server gửi vị trí con trỏ thật (vẽ ngay trên máy này)
         Thread t = new Thread(() -> {
             try {
+                BufferedImage canvas = null; // ảnh đầy đủ hiện tại, dùng để ghép các vùng của FRAME_DELTA
                 while (!closed) {
                     byte cmd = in.readByte();
-                    if (cmd == Protocol.FRAME) {
+                    if (cmd == Protocol.CURSOR) {
+                        listener.onCursor(in.readFloat(), in.readFloat());
+                    } else if (cmd == Protocol.FRAME_DELTA) {
+                        java.util.List<Protocol.Tile> tiles = Protocol.readFrameDeltaBody(in);
+                        if (canvas != null) {
+                            BufferedImage next = new BufferedImage(canvas.getWidth(), canvas.getHeight(), BufferedImage.TYPE_INT_RGB);
+                            java.awt.Graphics2D g = next.createGraphics();
+                            g.drawImage(canvas, 0, 0, null);
+                            for (Protocol.Tile t2 : tiles) {
+                                BufferedImage part = ImageIO.read(new ByteArrayInputStream(t2.jpeg));
+                                if (part != null) g.drawImage(part, t2.x, t2.y, null);
+                            }
+                            g.dispose();
+                            canvas = next;
+                            listener.onFrame(canvas);
+                        }
+                        sendFrameAck();
+                    } else if (cmd == Protocol.FRAME) {
                         byte[] jpeg = Protocol.readFrameBody(in);
                         BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpeg));
-                        if (img != null) listener.onFrame(img);
+                        if (img != null) { canvas = img; listener.onFrame(img); }
                         sendFrameAck(); // báo server: đã nhận xong, được gửi khung tiếp
                     } else if (cmd == Protocol.DISCONNECT) {
                         throw new IOException("Máy kia đã ngắt kết nối.");

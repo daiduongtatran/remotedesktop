@@ -58,6 +58,37 @@ final class ScreenCapturer {
         }
     }
 
+    /** Thu nhỏ (bilinear) nếu rộng quá maxWidth; không thì trả nguyên ảnh. */
+    static BufferedImage scale(BufferedImage img, int maxWidth) {
+        if (img.getWidth() <= maxWidth) return img;
+        int w = maxWidth;
+        int h = img.getHeight() * w / img.getWidth();
+        BufferedImage small = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = small.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(img, 0, 0, w, h, null);
+        g.dispose();
+        return small;
+    }
+
+    /** Nén JPEG một ảnh (hoặc một vùng getSubimage) với chất lượng quality. */
+    static byte[] jpeg(BufferedImage img, float quality) throws IOException {
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        try {
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(quality);
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(64 * 1024);
+            try (MemoryCacheImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
+                writer.setOutput(ios);
+                writer.write(null, new IIOImage(img, null, null), param);
+            }
+            return bytes.toByteArray();
+        } finally {
+            writer.dispose();
+        }
+    }
+
     /** Robot không chụp con trỏ chuột, nên vẽ lại mũi tên tại vị trí thật của chuột (client Android cần thấy). */
     private static void drawCursor(BufferedImage img, Rectangle screen) {
         java.awt.PointerInfo info = java.awt.MouseInfo.getPointerInfo();

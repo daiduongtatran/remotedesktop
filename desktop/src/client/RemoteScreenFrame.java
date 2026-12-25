@@ -34,6 +34,9 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
     private final KeyHook hook;
     private final Set<Integer> pressedKeys = new HashSet<>();
     private volatile BufferedImage image;
+    // Con trỏ máy kia, vẽ ngay tại máy này: di chuột là thấy liền, không chờ ảnh từ mạng gửi về
+    private volatile float curX = -1, curY = -1;
+    private volatile long localMoveAt;
     private boolean mouseInside;
     private boolean capturing;
 
@@ -113,6 +116,14 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
     }
 
     @Override
+    public void onCursor(float x, float y) {
+        if (System.currentTimeMillis() - localMoveAt < 300) return; // đang tự di chuột: tin vị trí cục bộ
+        curX = x;
+        curY = y;
+        panel.repaint();
+    }
+
+    @Override
     public void onClosed(String reason) {
         SwingUtilities.invokeLater(() -> {
             if (!isDisplayable()) return;
@@ -133,6 +144,9 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             setFocusable(true);
             setFocusTraversalKeysEnabled(false); // để Tab gửi sang máy kia
             setPreferredSize(new Dimension(1024, 640));
+            // Ẩn con trỏ hệ thống trên vùng này, thay bằng con trỏ vẽ theo vị trí thật của máy kia
+            setCursor(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(
+                    new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), new java.awt.Point(0, 0), "none"));
 
             MouseAdapter mouse = new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
@@ -199,6 +213,10 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             if (r[2] <= 0 || r[3] <= 0) return;
             float x = clamp((e.getX() - r[0]) / (float) r[2]);
             float y = clamp((e.getY() - r[1]) / (float) r[3]);
+            curX = x;
+            curY = y;
+            localMoveAt = System.currentTimeMillis();
+            repaint();
             client.sendMouseMove(x, y); // tỉ lệ 0..1
         }
 
@@ -219,6 +237,27 @@ public class RemoteScreenFrame extends JFrame implements RemoteClient.Listener {
             Graphics2D g2 = (Graphics2D) g;
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g2.drawImage(img, r[0], r[1], r[2], r[3], null);
+            if (curX >= 0 && curY >= 0) drawRemoteCursor(g2, r[0] + curX * r[2], r[1] + curY * r[3]);
+        }
+
+        private void drawRemoteCursor(Graphics2D g2, double x, double y) {
+            java.awt.geom.Path2D.Double arrow = new java.awt.geom.Path2D.Double();
+            arrow.moveTo(0, 0);
+            arrow.lineTo(0, 16);
+            arrow.lineTo(4, 12.5);
+            arrow.lineTo(7, 19);
+            arrow.lineTo(9.5, 18);
+            arrow.lineTo(6.5, 11.5);
+            arrow.lineTo(12, 11.5);
+            arrow.closePath();
+            java.awt.geom.AffineTransform old = g2.getTransform();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.translate(x, y);
+            g2.setColor(Color.WHITE);
+            g2.fill(arrow);
+            g2.setColor(Color.BLACK);
+            g2.draw(arrow);
+            g2.setTransform(old);
         }
     }
 }

@@ -38,6 +38,7 @@ public final class Protocol {
     public static final byte NOTICE = 12;     // S→C: UTF thông báo; chỉ gửi để trả lời HELLO/SYSTEM
     public static final byte CURSOR_ON = 13;  // C→S: (không có dữ liệu), xin server gửi vị trí con trỏ qua CURSOR
     public static final byte FRAME_ACK = 15; // C→S: (không có dữ liệu), báo đã nhận xong 1 FRAME (điều khiển luồng + đo độ trễ)
+    public static final byte FRAME_DELTA = 16; // S→C: int count, rồi count lần {short x, short y, int len, byte[len] JPEG}: chỉ các vùng ảnh thay đổi
     public static final byte CURSOR = 14;     // S→C: float x, float y (0..1); chỉ gửi sau khi nhận CURSOR_ON
 
     // ---- Hành động của lệnh SYSTEM ----
@@ -126,6 +127,42 @@ public final class Protocol {
         out.writeByte(NOTICE);
         out.writeUTF(message);
         out.flush();
+    }
+
+    /** Một vùng ảnh thay đổi trong FRAME_DELTA. */
+    public static final class Tile {
+        public final int x, y;
+        public final byte[] jpeg;
+        public Tile(int x, int y, byte[] jpeg) { this.x = x; this.y = y; this.jpeg = jpeg; }
+    }
+
+    public static void writeFrameDelta(DataOutputStream out, java.util.List<Tile> tiles) throws IOException {
+        out.writeByte(FRAME_DELTA);
+        out.writeInt(tiles.size());
+        for (Tile t : tiles) {
+            out.writeShort(t.x);
+            out.writeShort(t.y);
+            out.writeInt(t.jpeg.length);
+            out.write(t.jpeg);
+        }
+        out.flush();
+    }
+
+    /** Đọc phần dữ liệu của FRAME_DELTA (sau khi đã đọc mã lệnh). */
+    public static java.util.List<Tile> readFrameDeltaBody(DataInputStream in) throws IOException {
+        int n = in.readInt();
+        if (n < 0 || n > 100_000) throw new IOException("FRAME_DELTA không hợp lệ: " + n);
+        java.util.List<Tile> tiles = new java.util.ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int x = in.readUnsignedShort();
+            int y = in.readUnsignedShort();
+            int len = in.readInt();
+            if (len < 0 || len > MAX_FRAME_BYTES) throw new IOException("Vùng ảnh có độ dài không hợp lệ: " + len);
+            byte[] jpeg = new byte[len];
+            in.readFully(jpeg);
+            tiles.add(new Tile(x, y, jpeg));
+        }
+        return tiles;
     }
 
     public static void writeFrameAck(DataOutputStream out) throws IOException {
